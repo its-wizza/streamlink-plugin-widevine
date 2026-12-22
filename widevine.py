@@ -576,7 +576,8 @@ class Widevine(Plugin):
         data = self.match.groupdict()
 
         url = data["url"]
-        params = parse_params(data.get("params"))
+        params_string = data.get("params")
+        params = parse_params(params_string)
         manifest_type = data["type"].lower()
 
         license_url = self.get_option("license-url")
@@ -685,8 +686,8 @@ class Widevine(Plugin):
             )
 
             drm_url = f"{MANIFEST_TO_PLUGIN[manifest_type]}://{url}"
-            if params:
-                drm_url += f" {params}"
+            if params_string:
+                drm_url += f" {params_string}"
 
             options = Options({
                 "decryption-key": [f"{kid}:{key}" for kid, key in decryption_keys.items()],
