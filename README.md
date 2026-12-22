@@ -118,12 +118,12 @@ following locations:
 
 ### `cdm-remote-*`
 
-Connect to a [pywidevine serve](https://github.com/devine-dl/pywidevine) API
-instead of loading a local device. All six options are required when using a
-remote CDM: `cdm-remote-host`, `cdm-remote-secret`, `cdm-remote-device-name`,
-`cdm-remote-device-type` (`CHROME` or `ANDROID`), `cdm-remote-system-id`, and
-`cdm-remote-security-level`. The remote secret is treated as a sensitive option.
-Do not combine these options with `cdm-device`.
+Connect to a pywidevine serve API instead of loading a local device. All six
+options are required when using a remote CDM: `cdm-remote-host`,
+`cdm-remote-secret`, `cdm-remote-device-name`,`cdm-remote-device-type`
+(`CHROME` or `ANDROID`), `cdm-remote-system-id`, and
+`cdm-remote-security-level`. The remote secret is treated as a sensitive 
+option. Do not combine these options with `cdm-device`.
 
 ```sh
 streamlink \
