@@ -191,8 +191,12 @@ def _extract_widevine_psshs_from_mpd(mpd: MPD) -> list[str]:
 def _iter_widevine_dash_representations(mpd: MPD) -> Iterator[Representation]:
     for period in mpd.periods:
         for adaptation_set in period.adaptationSets:
+            adaptation_has_widevine = any(
+                cp.schemeIdUri.lower() == f"urn:uuid:{WIDEVINE_SYSTEM_ID}".lower() for cp in adaptation_set.contentProtections
+            )
+
             for representation in adaptation_set.representations:
-                if any(
+                if adaptation_has_widevine or any(
                     cp.schemeIdUri.lower() == f"urn:uuid:{WIDEVINE_SYSTEM_ID}".lower()
                     for cp in representation.contentProtections
                 ):
