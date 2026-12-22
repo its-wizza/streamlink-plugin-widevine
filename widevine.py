@@ -383,45 +383,51 @@ def _extract_widevine_psshs_from_init_segment(data: bytes) -> list[str]:
     psshs = []
     seen = set()
 
-    offset = 0
+    container_types = {
+        b"moov",
+        b"moof",
+        b"meta",
+    }
 
-    while offset + 8 <= len(data):
-        size = int.from_bytes(data[offset : offset + 4], "big")
-        typ = data[offset + 4 : offset + 8]
+    def extract_boxes(box_data: memoryview) -> None:
+        offset = 0
 
-        header = 8
+        while offset + 8 <= len(box_data):
+            size = int.from_bytes(box_data[offset : offset + 4], "big")
+            typ = box_data[offset + 4 : offset + 8].tobytes()
 
-        if size == 0:
-            size = len(data) - offset
-        elif size == 1:
-            if offset + 16 > len(data):
+            header = 8
+
+            if size == 0:
+                size = len(box_data) - offset
+            elif size == 1:
+                if offset + 16 > len(box_data):
+                    break
+
+                size = int.from_bytes(box_data[offset + 8 : offset + 16], "big")
+                header = 16
+
+            if size < header or offset + size > len(box_data):
                 break
 
-            size = int.from_bytes(data[offset + 8 : offset + 16], "big")
-            header = 16
-
-        if size < header:
-            break
-
-        if offset + size > len(data):
-            break
-
-        if typ == b"pssh":
             body = offset + header
+            end = offset + size
 
-            if body + 20 <= offset + size:
-                system_id = data[body + 4 : body + 20]
+            if typ == b"pssh" and body + 20 <= end:
+                system_id = box_data[body + 4 : body + 20]
 
                 if system_id == WIDEVINE_SYSTEM_ID.bytes:
-                    pssh = base64.b64encode(
-                        data[offset : offset + size],
-                    ).decode("ascii")
-
+                    pssh = base64.b64encode(box_data[offset:end]).decode("ascii")
                     if pssh not in seen:
                         seen.add(pssh)
                         psshs.append(pssh)
+            elif typ in container_types:
+                child_start = body + 4 if typ == b"meta" else body
+                extract_boxes(box_data[child_start:end])
 
-        offset += size
+            offset = end
+
+    extract_boxes(memoryview(data))
 
     return psshs
 
