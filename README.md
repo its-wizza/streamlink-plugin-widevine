@@ -12,7 +12,7 @@ plugins.
 ## Requirements
 
 - [Streamlink](https://streamlink.github.io/)
-- A Widevine device (`.wvd`) provision
+- A local Widevine device (`.wvd`) provision (or a pywidevine serve API)
 - Additional third-party Streamlink plugins:
   - [dashdrm.py](https://github.com/its-wizza/streamlink-plugin-dashdrm)
   - [hlsdrm.py](https://github.com/its-wizza/streamlink-plugin-hlsdrm)
@@ -31,14 +31,15 @@ The plugin accepts DASH (.mpd) and HLS (.m3u8) manifests prefixed with the
 
 A license server URL must be provided. 
 
-The plugin also requires a Widevine device.
-The device can either be specified explicitly with `--widevine-device` or
-placed in Streamlink's default configuration directory.
+The plugin requires either a local Widevine device or a pywidevine serve API.
+For a local device, specify `--widevine-cdm-device` or place the file in Streamlink's
+default configuration directory. For a remote CDM, provide all of the
+`--widevine-cdm-remote-*` options instead.
 
 ```sh
 streamlink \
     --plugin-dir /path/to/streamlink-plugin-widevine \
-    --widevine-device /path/to/device.wvd \
+    --widevine-cdm-device /path/to/device.wvd \
     --widevine-license-url "https://license.example.com/..." \
     "widevine://https://example.com/manifest.mpd" \
     best
@@ -99,12 +100,12 @@ For example, if the license server returns a JSON object like this:
 --widevine-license-path "license,message"
 ```
 
-### `device`
+### `cdm-device`
 
 Path to the Widevine device (`.wvd`) file.
 
 ```sh
---widevine-device /path/to/device.wvd
+--widevine-cdm-device /path/to/device.wvd
 ```
 
 If this option is not specified, the plugin searches for a device in the
@@ -112,6 +113,31 @@ following locations:
 
 1. `STREAMLINK_WIDEVINE_DEVICE` environment variable
 2. Streamlink's default configuration directory for a file named `device.wvd`
+
+`--widevine-device` is also accepted as a shorthand alias.
+
+### `cdm-remote-*`
+
+Connect to a [pywidevine serve](https://github.com/devine-dl/pywidevine) API
+instead of loading a local device. All six options are required when using a
+remote CDM: `cdm-remote-host`, `cdm-remote-secret`, `cdm-remote-device-name`,
+`cdm-remote-device-type` (`CHROME` or `ANDROID`), `cdm-remote-system-id`, and
+`cdm-remote-security-level`. The remote secret is treated as a sensitive option.
+Do not combine these options with `cdm-device`.
+
+```sh
+streamlink \
+    --plugin-dir /path/to/streamlink-plugin-widevine \
+    --widevine-cdm-remote-host "https://cdm.example.com" \
+    --widevine-cdm-remote-secret "API_SECRET" \
+    --widevine-cdm-remote-device-name "device-name" \
+    --widevine-cdm-remote-device-type CHROME \
+    --widevine-cdm-remote-system-id 1234 \
+    --widevine-cdm-remote-security-level 1 \
+    --widevine-license-url "https://license.example.com/..." \
+    "widevine://https://example.com/manifest.mpd" \
+    best
+```
 
 ### `pssh`
 

@@ -74,6 +74,10 @@ MANIFEST_TO_PLUGIN = {
     "m3u8": "hlsdrm",
 }
 
+OPTION_ALIASES = {
+    "cdm-device": ("device",),
+}
+
 log = getLogger(__name__)
 
 
@@ -468,10 +472,64 @@ def _get_json_path(path):
     """,
 )
 @pluginargument(
+    "cdm-device",
+    metavar="FILEPATH",
+    help="""
+        Path to the local Widevine device (.wvd) file.
+    """,
+)
+@pluginargument(
     "device",
     metavar="FILEPATH",
     help="""
-        Path to the Widevine device (.wvd) file.
+        Alias for --widevine-cdm-device.
+    """,
+)
+@pluginargument(
+    "cdm-remote-host",
+    metavar="URL",
+    help="""
+        URL of a pywidevine serve API. When provided, remote CDM options are used
+        instead of a local device file.
+    """,
+)
+@pluginargument(
+    "cdm-remote-secret",
+    metavar="SECRET",
+    sensitive=True,
+    help="""
+        Secret key for the pywidevine serve API.
+    """,
+)
+@pluginargument(
+    "cdm-remote-device-name",
+    metavar="NAME",
+    help="""
+        Device name configured on the pywidevine serve API.
+    """,
+)
+@pluginargument(
+    "cdm-remote-device-type",
+    metavar="{CHROME,ANDROID}",
+    choices=["CHROME", "ANDROID"],
+    help="""
+        Device type configured on the pywidevine serve API.
+    """,
+)
+@pluginargument(
+    "cdm-remote-system-id",
+    metavar="ID",
+    type="int",
+    help="""
+        Widevine system ID configured on the pywidevine serve API.
+    """,
+)
+@pluginargument(
+    "cdm-remote-security-level",
+    metavar="LEVEL",
+    type="int",
+    help="""
+        Device security level configured on the pywidevine serve API.
     """,
 )
 @pluginargument(
@@ -515,8 +573,21 @@ def _get_json_path(path):
     """,
 )
 class Widevine(Plugin):
+    def get_option(self, key: str):
+        base_get_option = super().get_option
+        for canonical, aliases in OPTION_ALIASES.items():
+            if key == canonical or key in aliases:
+                values = [(name, value) for name in (canonical, *aliases) if (value := base_get_option(name)) is not None]
+                if len(values) > 1 and any(value != values[0][1] for _, value in values[1:]):
+                    option_names = ", ".join(f"--widevine-{name}" for name, _ in values)
+                    raise PluginError(f"Conflicting values were provided for options {option_names}")
+
+                return values[0][1] if values else None
+
+        return base_get_option(key)
+
     def _get_device_path(self) -> Path:
-        if device := self.get_option("device"):
+        if device := self.get_option("cdm-device"):
             return Path(device)
 
         if env := os.getenv("STREAMLINK_WIDEVINE_DEVICE"):
@@ -527,11 +598,49 @@ class Widevine(Plugin):
             return default
 
         raise PluginError(
-            "No Widevine device found. "
-            "Provide a Widevine device path via plugin options, "
+            "No local Widevine device found. "
+            "Provide a device path via --widevine-cdm-device, "
             "set the STREAMLINK_WIDEVINE_DEVICE environment variable, "
             f"or place device.wvd in the Streamlink config directory ({CONFIG_DIR}).",
         )
+
+    def _get_cdm(self) -> Cdm:
+        device_path = self.get_option("cdm-device")
+        remote_options = {
+            "host": self.get_option("cdm-remote-host"),
+            "secret": self.get_option("cdm-remote-secret"),
+            "device_name": self.get_option("cdm-remote-device-name"),
+            "device_type": self.get_option("cdm-remote-device-type"),
+            "system_id": self.get_option("cdm-remote-system-id"),
+            "security_level": self.get_option("cdm-remote-security-level"),
+        }
+        configured_remote_options = {name: value for name, value in remote_options.items() if value is not None}
+
+        if device_path is not None and configured_remote_options:
+            raise PluginError(
+                "Cannot combine --widevine-cdm-device with any --widevine-cdm-remote-* options",
+            )
+
+        if configured_remote_options:
+            missing = set(remote_options) - configured_remote_options.keys()
+            if missing:
+                option_names = ", ".join(f"--widevine-cdm-remote-{name.replace('_', '-')}" for name in sorted(missing))
+                raise PluginError(f"Remote CDM configuration is incomplete; provide {option_names}")
+
+            try:
+                return RemoteCdm(**configured_remote_options)
+            except Exception as err:
+                raise PluginError(f"Failed to initialise remote Widevine CDM: {err}") from err
+
+        try:
+            device = Device.load(self._get_device_path())
+        except Exception as err:
+            raise PluginError(f"Failed to load Widevine device: {err}") from err
+
+        try:
+            return Cdm.from_device(device)
+        except Exception as err:
+            raise PluginError(f"Failed to initialise Widevine CDM: {err}") from err
 
     def _get_license_message(self, response):
         license_format = self.get_option("license-format")
@@ -572,15 +681,7 @@ class Widevine(Plugin):
         if not license_url:
             raise PluginError("The license-url option is required")
 
-        try:
-            device = Device.load(self._get_device_path())
-        except Exception as err:
-            raise PluginError(f"Failed to load Widevine device: {err}") from err
-
-        try:
-            cdm = Cdm.from_device(device)
-        except Exception as err:
-            raise PluginError(f"Failed to initialize Widevine CDM: {err}") from err
+        cdm = self._get_cdm()
 
         psshs = self.get_option("pssh")
 
