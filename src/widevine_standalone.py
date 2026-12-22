@@ -112,7 +112,7 @@ def _resolve_dash_psshs(session: Streamlink, url: str, **kwargs) -> list[str]:
             "Inspecting initialisation segment for representation %s",
             representation.id,
         )
-        init = _fetch_dash_init_segment(session, representation)
+        init = _fetch_dash_init_segment(session, representation, **kwargs)
 
         if not init:
             continue
@@ -170,7 +170,7 @@ def _iter_widevine_dash_representations(mpd: MPD) -> Iterator[Representation]:
                     yield representation
 
 
-def _fetch_dash_init_segment(session: Streamlink, representation: Representation) -> bytes | None:
+def _fetch_dash_init_segment(session: Streamlink, representation: Representation, **kwargs) -> bytes | None:
     segments = representation.segments(init=True)
 
     try:
@@ -181,7 +181,8 @@ def _fetch_dash_init_segment(session: Streamlink, representation: Representation
     if not segment.init:
         return None
 
-    headers = {}
+    request_args = dict(kwargs)
+    headers = dict(request_args.pop("headers", {}) or {})
 
     if segment.byterange:
         start, length = segment.byterange
@@ -191,6 +192,7 @@ def _fetch_dash_init_segment(session: Streamlink, representation: Representation
     return session.http.get(
         segment.uri,
         headers=headers,
+        **request_args,
     ).content
 
 
@@ -276,7 +278,8 @@ def _resolve_hls_playlist_psshs(
             segment.map.uri,
         )
 
-        headers = {}
+        request_args = dict(kwargs)
+        headers = dict(request_args.pop("headers", {}) or {})
 
         if segment.map.byterange:
             start = segment.map.byterange.offset or 0
@@ -286,7 +289,7 @@ def _resolve_hls_playlist_psshs(
         data = session.http.get(
             segment.map.uri,
             headers=headers,
-            **kwargs,
+            **request_args,
         ).content
 
         psshs = _extract_widevine_psshs_from_init_segment(data)
