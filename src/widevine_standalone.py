@@ -3,11 +3,13 @@ from __future__ import annotations
 import base64
 import os
 import re
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar
 from urllib.parse import urlsplit
 from uuid import UUID
 
+from requests.structures import CaseInsensitiveDict
 from streamlink.compat import is_darwin, is_win32
 from streamlink.exceptions import PluginError
 from streamlink.logger import getLogger
@@ -19,7 +21,7 @@ from streamlink.stream.dash import MPD, DASHStream
 from streamlink.stream.hls import M3U8, HLSPlaylist, HLSSegment, HLSStream, Key as HLSKey, M3U8Parser, parse_tag
 from streamlink.utils.parse import parse_xml
 
-from pywidevine_bundled import PSSH, Cdm, Device, RemoteCdm
+from pywidevine_bundled import PSSH, Cdm, DecodeError, Device, LicenseRequest, RemoteCdm, SignedMessage
 
 
 if TYPE_CHECKING:
@@ -588,7 +590,7 @@ class Widevine(Plugin):
             f"or place device.wvd in the Streamlink config directory ({CONFIG_DIR}).",
         )
 
-    def _get_cdm(self) -> Cdm:
+    def _get_cdm(self) -> tuple[Cdm, dict[str, str]]:
         device_path = self.get_option("cdm-device")
         remote_options = {
             "host": self.get_option("cdm-remote-host"),
@@ -612,7 +614,7 @@ class Widevine(Plugin):
                 raise PluginError(f"Remote CDM configuration is incomplete; provide {option_names}")
 
             try:
-                return RemoteCdm(**configured_remote_options)
+                return RemoteCdm(**configured_remote_options), {}
             except Exception as err:
                 raise PluginError(f"Failed to initialise remote Widevine CDM: {err}") from err
 
@@ -622,9 +624,32 @@ class Widevine(Plugin):
             raise PluginError(f"Failed to load Widevine device: {err}") from err
 
         try:
-            return Cdm.from_device(device)
+            cdm = Cdm.from_device(device)
+
+            client_info = {item.name: item.value for item in device.client_id.client_info}
+            client_info["device_type"] = device.type.name
+
+            return cdm, client_info
         except Exception as err:
             raise PluginError(f"Failed to initialise Widevine CDM: {err}") from err
+
+    @staticmethod
+    def _get_challenge_client_info(challenge: bytes) -> dict[str, str]:
+        try:
+            message = SignedMessage.FromString(challenge)
+
+            if message.type != SignedMessage.LICENSE_REQUEST:
+                return {}
+
+            request = LicenseRequest.FromString(message.msg)
+
+            if not request.HasField("client_id"):
+                return {}
+
+            return {item.name: item.value for item in request.client_id.client_info}
+
+        except DecodeError:
+            return {}
 
     def _get_license_message(self, response):
         license_format = self.get_option("license-format")
@@ -652,6 +677,27 @@ class Widevine(Plugin):
 
         return schema.validate(response.content)
 
+    def _resolve_request_headers(self, headers, context) -> Mapping[str, str]:
+        resolver = self.options.get("license-header-resolver")
+
+        if resolver is None:
+            return headers
+
+        if not callable(resolver):
+            raise PluginError("Invalid license-header-resolver")
+
+        resolved = resolver(
+            CaseInsensitiveDict(headers),
+            context,
+        )
+
+        if not isinstance(resolved, Mapping):
+            raise PluginError(
+                "License header resolver must return a mapping",
+            )
+
+        return dict(resolved)
+
     def _get_streams(self):
         data = self.match.groupdict()
 
@@ -661,12 +707,11 @@ class Widevine(Plugin):
         manifest_type = data["type"].lower()
 
         license_url = self.get_option("license-url")
-        license_header = self.get_option("license-header")
 
         if not license_url:
             raise PluginError("The license-url option is required")
 
-        cdm = self._get_cdm()
+        cdm, client_info = self._get_cdm()
 
         psshs = self.get_option("pssh")
 
@@ -718,6 +763,16 @@ class Widevine(Plugin):
                     raise PluginError(
                         f"Failed to generate Widevine license challenge: {err}",
                     ) from err
+
+                if not client_info:
+                    client_info = self._get_challenge_client_info(
+                        challenge,
+                    )
+
+                license_header = self._resolve_request_headers(
+                    self.get_option("license-header"),
+                    {f"widevine_client_info_{name}": value for name, value in client_info.items()},
+                )
 
                 try:
                     response = self.session.http.post(
