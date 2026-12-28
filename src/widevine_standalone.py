@@ -3,11 +3,14 @@ from __future__ import annotations
 import base64
 import os
 import re
+from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any, ClassVar
 from urllib.parse import urlsplit
 from uuid import UUID
 
+from requests.structures import CaseInsensitiveDict
 from streamlink.compat import is_darwin, is_win32
 from streamlink.exceptions import PluginError
 from streamlink.logger import getLogger
@@ -19,7 +22,7 @@ from streamlink.stream.dash import MPD, DASHStream
 from streamlink.stream.hls import M3U8, HLSPlaylist, HLSSegment, HLSStream, Key as HLSKey, M3U8Parser, parse_tag
 from streamlink.utils.parse import parse_xml
 
-from pywidevine_bundled import PSSH, Cdm, Device, RemoteCdm
+from pywidevine_bundled import PSSH, Cdm, DecodeError, Device, LicenseRequest, RemoteCdm, SignedMessage
 
 
 if TYPE_CHECKING:
@@ -588,7 +591,7 @@ class Widevine(Plugin):
             f"or place device.wvd in the Streamlink config directory ({CONFIG_DIR}).",
         )
 
-    def _get_cdm(self) -> Cdm:
+    def _get_cdm(self) -> tuple[Cdm, dict[str, str]]:
         device_path = self.get_option("cdm-device")
         remote_options = {
             "host": self.get_option("cdm-remote-host"),
@@ -612,7 +615,7 @@ class Widevine(Plugin):
                 raise PluginError(f"Remote CDM configuration is incomplete; provide {option_names}")
 
             try:
-                return RemoteCdm(**configured_remote_options)
+                return RemoteCdm(**configured_remote_options), {}
             except Exception as err:
                 raise PluginError(f"Failed to initialise remote Widevine CDM: {err}") from err
 
@@ -622,9 +625,34 @@ class Widevine(Plugin):
             raise PluginError(f"Failed to load Widevine device: {err}") from err
 
         try:
-            return Cdm.from_device(device)
+            cdm = Cdm.from_device(device)
+
+            client_info = {item.name: item.value for item in device.client_id.client_info}
+            client_info["device_type"] = device.type.name
+
+            return cdm, client_info
         except Exception as err:
             raise PluginError(f"Failed to initialise Widevine CDM: {err}") from err
+
+    @staticmethod
+    def _get_challenge_client_info(challenge: bytes) -> dict[str, str]:
+        try:
+            message = SignedMessage()
+            message.ParseFromString(challenge)
+
+            if message.type != SignedMessage.MessageType.Value("LICENSE_REQUEST"):
+                return {}
+
+            request = LicenseRequest()
+            request.ParseFromString(message.msg)
+
+            if not request.HasField("client_id"):
+                return {}
+
+            return {item.name: item.value for item in request.client_id.client_info}
+
+        except (DecodeError, ValueError, TypeError):
+            return {}
 
     def _get_license_message(self, response):
         license_format = self.get_option("license-format")
@@ -652,6 +680,36 @@ class Widevine(Plugin):
 
         return schema.validate(response.content)
 
+    def _transform_license_request(
+        self,
+        request: dict[str, Any],
+        context: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        transformer = self.options.get("license-request-transformer")
+
+        if transformer is None:
+            return request
+
+        if not callable(transformer):
+            raise PluginError("Invalid license-request-transformer")
+
+        try:
+            transformed = transformer(request, context)
+        except PluginError:
+            raise
+        except Exception as err:
+            raise PluginError("License request transformer failed") from err
+
+        if not isinstance(transformed, Mapping):
+            raise PluginError("License request transformer must return a mapping")
+
+        result = dict(transformed)
+
+        if "url" not in result:
+            raise PluginError("Transformed request is missing a URL")
+
+        return result
+
     def _get_streams(self):
         data = self.match.groupdict()
 
@@ -666,7 +724,7 @@ class Widevine(Plugin):
         if not license_url:
             raise PluginError("The license-url option is required")
 
-        cdm = self._get_cdm()
+        cdm, client_info = self._get_cdm()
 
         psshs = self.get_option("pssh")
 
@@ -719,11 +777,33 @@ class Widevine(Plugin):
                         f"Failed to generate Widevine license challenge: {err}",
                     ) from err
 
+                if not client_info:
+                    client_info = self._get_challenge_client_info(
+                        challenge,
+                    )
+
+                context = MappingProxyType({
+                    "cdm": MappingProxyType({
+                        "device_type": cdm.device_type.name,
+                        "system_id": cdm.system_id,
+                        "security_level": cdm.security_level,
+                        "client_info": MappingProxyType(dict(client_info)),
+                    }),
+                })
+                request = self._transform_license_request(
+                    {
+                        "url": license_url,
+                        "data": challenge,
+                        "headers": CaseInsensitiveDict(license_header or []),
+                    },
+                    context,
+                )
+
                 try:
+                    request_url = request.pop("url")
                     response = self.session.http.post(
-                        license_url,
-                        data=challenge,
-                        headers=dict(license_header or []),
+                        request_url,
+                        **request,
                     )
                 except PluginError:
                     raise
