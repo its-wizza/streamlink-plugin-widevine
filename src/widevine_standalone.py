@@ -5,7 +5,8 @@ import os
 import re
 from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any, ClassVar
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -636,19 +637,21 @@ class Widevine(Plugin):
     @staticmethod
     def _get_challenge_client_info(challenge: bytes) -> dict[str, str]:
         try:
-            message = SignedMessage.FromString(challenge)
+            message = SignedMessage()
+            message.ParseFromString(challenge)
 
-            if message.type != SignedMessage.LICENSE_REQUEST:
+            if message.type != SignedMessage.MessageType.Value("LICENSE_REQUEST"):
                 return {}
 
-            request = LicenseRequest.FromString(message.msg)
+            request = LicenseRequest()
+            request.ParseFromString(message.msg)
 
             if not request.HasField("client_id"):
                 return {}
 
             return {item.name: item.value for item in request.client_id.client_info}
 
-        except DecodeError:
+        except (DecodeError, ValueError, TypeError):
             return {}
 
     def _get_license_message(self, response):
@@ -677,26 +680,35 @@ class Widevine(Plugin):
 
         return schema.validate(response.content)
 
-    def _resolve_request_headers(self, headers, context) -> Mapping[str, str]:
-        resolver = self.options.get("license-header-resolver")
+    def _transform_license_request(
+        self,
+        request: dict[str, Any],
+        context: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        transformer = self.options.get("license-request-transformer")
 
-        if resolver is None:
-            return headers
+        if transformer is None:
+            return request
 
-        if not callable(resolver):
-            raise PluginError("Invalid license-header-resolver")
+        if not callable(transformer):
+            raise PluginError("Invalid license-request-transformer")
 
-        resolved = resolver(
-            CaseInsensitiveDict(headers),
-            context,
-        )
+        try:
+            transformed = transformer(request, context)
+        except PluginError:
+            raise
+        except Exception as err:
+            raise PluginError("License request transformer failed") from err
 
-        if not isinstance(resolved, Mapping):
-            raise PluginError(
-                "License header resolver must return a mapping",
-            )
+        if not isinstance(transformed, Mapping):
+            raise PluginError("License request transformer must return a mapping")
 
-        return dict(resolved)
+        result = dict(transformed)
+
+        if "url" not in result:
+            raise PluginError("Transformed request is missing a URL")
+
+        return result
 
     def _get_streams(self):
         data = self.match.groupdict()
@@ -707,6 +719,7 @@ class Widevine(Plugin):
         manifest_type = data["type"].lower()
 
         license_url = self.get_option("license-url")
+        license_header = self.get_option("license-header")
 
         if not license_url:
             raise PluginError("The license-url option is required")
@@ -769,16 +782,28 @@ class Widevine(Plugin):
                         challenge,
                     )
 
-                license_header = self._resolve_request_headers(
-                    self.get_option("license-header"),
-                    {f"widevine_client_info_{name}": value for name, value in client_info.items()},
+                context = MappingProxyType({
+                    "cdm": MappingProxyType({
+                        "device_type": cdm.device_type.name,
+                        "system_id": cdm.system_id,
+                        "security_level": cdm.security_level,
+                        "client_info": MappingProxyType(dict(client_info)),
+                    }),
+                })
+                request = self._transform_license_request(
+                    {
+                        "url": license_url,
+                        "data": challenge,
+                        "headers": CaseInsensitiveDict(license_header or []),
+                    },
+                    context,
                 )
 
                 try:
+                    request_url = request.pop("url")
                     response = self.session.http.post(
-                        license_url,
-                        data=challenge,
-                        headers=dict(license_header or []),
+                        request_url,
+                        **request,
                     )
                 except PluginError:
                     raise
