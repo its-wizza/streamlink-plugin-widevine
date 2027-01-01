@@ -19,9 +19,14 @@ plugins.
 
 ## Installation
 
-Clone the repository and use Streamlink's plugin directory option `--plugin-dir`.
+Clone the repository and point Streamlink's `--plugin-dir` option
+to the `plugin` subdirectory:
 
-Alternatively, [sideload](https://streamlink.github.io/cli/plugin-sideloading.html) 
+```sh
+streamlink --plugin-dir /path/to/repo/widevine ...
+```
+
+Alternatively, [sideload](https://streamlink.github.io/cli/plugin-sideloading.html)
 `widevine.py`.
 
 ## Usage
