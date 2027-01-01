@@ -5,8 +5,8 @@ streams.
 
 The plugin resolves Widevine PSSH data from the media manifest, obtains the
 required content keys from a Widevine license server, and passes those keys to
-third-party [dashdrm](https://github.com/titus-au/streamlink-plugin-dashdrm) /
-[hlsdrm](https://github.com/titus-au/streamlink-plugin-hlsdrm) Streamlink
+third-party [dashdrm](https://github.com/its-wizza/streamlink-plugin-dashdrm/tree/production) /
+[hlsdrm](https://github.com/its-wizza/streamlink-plugin-hlsdrm/tree/production) Streamlink
 plugins.
 
 ## Requirements
@@ -14,8 +14,8 @@ plugins.
 - [Streamlink](https://streamlink.github.io/)
 - A local Widevine device (`.wvd`) provision (or a pywidevine serve API)
 - Additional third-party Streamlink plugins:
-  - [dashdrm.py](https://github.com/its-wizza/streamlink-plugin-dashdrm)
-  - [hlsdrm.py](https://github.com/its-wizza/streamlink-plugin-hlsdrm)
+  - [dashdrm.py](https://github.com/its-wizza/streamlink-plugin-dashdrm/tree/production)
+  - [hlsdrm.py](https://github.com/its-wizza/streamlink-plugin-hlsdrm/tree/production)
 
 ## Installation
 
