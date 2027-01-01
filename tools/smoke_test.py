@@ -6,7 +6,7 @@ import requests
 from pywidevine_bundled import PSSH, Cdm, Device
 
 
-WVD = Path(os.environ["STREAMLINK_WIDEVINE_DEVICE"])
+WVD = Path(os.environ["STREAMLINK_WIDEVINE_CDM_DEVICE"])
 
 PSSH_DATA = (
     "AAAAW3Bzc2gAAAAA7e+LqXnWSs6jyCfc1R0h7QAAADsIARIQ62dqu8s0Xpa"
