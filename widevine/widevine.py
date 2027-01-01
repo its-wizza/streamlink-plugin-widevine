@@ -606,7 +606,7 @@ class Widevine(Plugin):
         if device := self.get_option("cdm-device"):
             return Path(device)
 
-        if env := os.getenv("STREAMLINK_WIDEVINE_DEVICE"):
+        if env := os.getenv("STREAMLINK_WIDEVINE_CDM_DEVICE"):
             return Path(env)
 
         default = CONFIG_DIR / "device.wvd"
@@ -616,7 +616,7 @@ class Widevine(Plugin):
         raise PluginError(
             "No local Widevine device found. "
             "Provide a device path via --widevine-cdm-device, "
-            "set the STREAMLINK_WIDEVINE_DEVICE environment variable, "
+            "or set the STREAMLINK_WIDEVINE_CDM_DEVICE environment variable, "
             f"or place device.wvd in the Streamlink config directory ({CONFIG_DIR}).",
         )
 
