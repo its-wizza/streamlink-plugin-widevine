@@ -12,7 +12,7 @@ SRC = ROOT / "src"
 SOURCE_DIR = ROOT / "upstream" / "pywidevine" / "pywidevine"
 COMPAT_DIR = SRC / "compat"
 BUNDLE_OUTPUT = SRC / "pywidevine_bundled.py"
-PLUGIN_OUTPUT = ROOT / "widevine.py"
+PLUGIN_OUTPUT = ROOT / "widevine" / "widevine.py"
 PLUGIN_SOURCE = SRC / "widevine_standalone.py"
 
 MODULE_ORDER = [
