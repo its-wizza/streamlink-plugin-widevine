@@ -116,7 +116,7 @@ Path to the Widevine device (`.wvd`) file.
 If this option is not specified, the plugin searches for a device in the
 following locations:
 
-1. `STREAMLINK_WIDEVINE_DEVICE` environment variable
+1. `STREAMLINK_WIDEVINE_CDM_DEVICE` environment variable
 2. Streamlink's default configuration directory for a file named `device.wvd`
 
 `--widevine-device` is also accepted as a shorthand alias.
