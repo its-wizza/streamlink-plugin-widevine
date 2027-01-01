@@ -117,7 +117,7 @@ def test_cdm_option_aliases_are_registered():
 
 
 def test_missing_device_error_mentions_remote_cdm_options(monkeypatch, tmp_path):
-    monkeypatch.delenv("STREAMLINK_WIDEVINE_DEVICE", raising=False)
+    monkeypatch.delenv("STREAMLINK_WIDEVINE_CDM_DEVICE", raising=False)
     monkeypatch.setattr(plugin_module, "CONFIG_DIR", tmp_path)
 
     with pytest.raises(PluginError, match="all --widevine-cdm-remote-\\* options"):
@@ -140,7 +140,7 @@ def test_device_option_cannot_be_combined_with_remote_cdm(monkeypatch):
 
 
 def test_device_path_uses_environment_variable(monkeypatch, tmp_path):
-    monkeypatch.setenv("STREAMLINK_WIDEVINE_DEVICE", str(tmp_path / "env-device.wvd"))
+    monkeypatch.setenv("STREAMLINK_WIDEVINE_CDM_DEVICE", str(tmp_path / "env-device.wvd"))
 
     assert _plugin({})._get_device_path() == tmp_path / "env-device.wvd"
 
@@ -148,7 +148,7 @@ def test_device_path_uses_environment_variable(monkeypatch, tmp_path):
 def test_device_path_uses_config_directory_default(monkeypatch, tmp_path):
     default = tmp_path / "device.wvd"
     default.touch()
-    monkeypatch.delenv("STREAMLINK_WIDEVINE_DEVICE", raising=False)
+    monkeypatch.delenv("STREAMLINK_WIDEVINE_CDM_DEVICE", raising=False)
     monkeypatch.setattr(plugin_module, "CONFIG_DIR", tmp_path)
 
     assert _plugin({})._get_device_path() == default
